@@ -34,7 +34,7 @@ export default function PromptForm({
     onSubmit(overrides)
   }
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl p-6">
+    <form onSubmit={handleSubmit} className="w-full">
       <label className="block">
         <span>Positive Prompt</span>
         <textarea
@@ -51,6 +51,36 @@ export default function PromptForm({
           rows={5}
           value={form.negative}
           onChange={(e) => update('negative', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
+
+      <label className="block">
+        <span>File Name</span>
+        <textarea
+          rows={1}
+          value={form.fileName}
+          onChange={(e) => update('fileName', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
+
+      <label className="block">
+        <span>Output Directory</span>
+        <textarea
+          rows={1}
+          value={form.outputDir}
+          onChange={(e) => update('outputDir', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
+
+      <label className="block">
+        <span>Immich Tags</span>
+        <textarea
+          rows={5}
+          value={form.immichTags}
+          onChange={(e) => update('immichTags', e.target.value)}
           className="w-full border rounded p-2"
         />
       </label>

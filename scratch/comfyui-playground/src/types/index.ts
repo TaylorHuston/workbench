@@ -25,7 +25,7 @@ export const ANIMA_BASIC_BINDINGS = {
   height: { title: '$height', inputKey: 'size' },
   positive: { title: '$positive', inputKey: 'string_b' },
   negative: { title: '$negative', inputKey: 'string_b' },
-  immichTags: { title: '$tags', inputKey: 'string_a' },
+  immichTags: { title: '$tags', inputKey: 'string' },
   outputDir: { title: '$destination_pattern', inputKey: 'string' },
   fileName: { title: '$filename_pattern', inputKey: 'string' },
 } as const satisfies Record<string, FieldBinding>
@@ -44,6 +44,7 @@ export type AnimaFormValues = {
   negative: string
   immichTags: string
   outputDir: string
+  fileName: string
 }
 
 export type AnimaOverrides = Partial<AnimaFormValues>

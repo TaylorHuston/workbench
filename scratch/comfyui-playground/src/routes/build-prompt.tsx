@@ -64,9 +64,6 @@ function RouteComponent() {
       const { prompt_id } = await submitPromptFn({ data: overrides })
       setPromptId(prompt_id)
       setStatus(`Queued: ${prompt_id}`)
-
-      const statusCheck = await checkPromptStatusFn({ data: prompt_id })
-      console.log('Status check:', statusCheck)
     } catch (err) {
       setStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -76,37 +73,39 @@ function RouteComponent() {
 
   return (
     <>
-      <PromptForm
-        defaults={defaults}
-        options={options}
-        submitting={submitting}
-        status={status}
-        onSubmit={handleQueue}
-      />
+      <main className="page-wrap px-4 py-12">
+        <PromptForm
+          defaults={defaults}
+          options={options}
+          submitting={submitting}
+          status={status}
+          onSubmit={handleQueue}
+        />
 
-      <div>
-        {images.length > 0 && (
-          <div className="grid grid-cols-2 gap-4 p-6">
-            {images.map((img) => {
-              const params = new URLSearchParams({
-                filename: img.filename,
-                subfolder: img.subfolder,
-                type: img.type,
-              })
-              return (
-                <img
-                  key={`${img.subfolder}/${img.filename}`}
-                  src={new URL(`/view?${params}`, baseUrl).toString()}
-                  alt={img.filename}
-                  className="rounded-lg border max-w-full"
-                />
-              )
-            })}
-          </div>
-        )}
+        <div>
+          {images.length > 0 && (
+            <div className="grid grid-cols-2 gap-4 p-6">
+              {images.map((img) => {
+                const params = new URLSearchParams({
+                  filename: img.filename,
+                  subfolder: img.subfolder,
+                  type: img.type,
+                })
+                return (
+                  <img
+                    key={`${img.subfolder}/${img.filename}`}
+                    src={new URL(`/view?${params}`, baseUrl).toString()}
+                    alt={img.filename}
+                    className="rounded-lg border max-w-full"
+                  />
+                )
+              })}
+            </div>
+          )}
 
 
-      </div>
+        </div>
+      </main>
     </>
   )
 }
