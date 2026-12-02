@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, useEffect, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import template from '../workflows/00-anima-basic-template-test.json'
@@ -10,6 +10,8 @@ import type {
   FieldBinding,
 } from '../types'
 import { ANIMA_BASIC_BINDINGS } from '../types'
+
+const defaults = extractDefaults(template, ANIMA_BASIC_BINDINGS) as AnimaFormValues
 
 function findNodeByTitle(prompt: ComfyPrompt, title: string): [string, ComfyNode] {
   const matches = Object.entries(prompt).filter(([, node]) => node._meta?.title === title)
@@ -34,8 +36,6 @@ export function extractDefaults<B extends Record<string, FieldBinding>>(
   }
   return defaults
 }
-
-const defaults = extractDefaults(template, ANIMA_BASIC_BINDINGS) as AnimaFormValues
 
 // 2) Produce a new runnable prompt without mutating the base template
 export function applyOverrides<B extends Record<string, FieldBinding>>(
@@ -103,19 +103,49 @@ const submitPromptFn = createServerFn({ method: 'POST' })
     return response.json() as Promise<{ prompt_id: string }>
   })
 
+type ComfyImage = { filename: string; subfolder: string; type: string }
+
+const checkPromptStatusFn = createServerFn({ method: 'GET' })
+  .validator((data: string) => {
+    if (!data || typeof data !== 'string') throw new Error('Expected a prompt ID string')
+    return data
+  })
+  .handler(async ({ data: promptId }) => {
+    const apiUrl = process.env.COMFYUI_API_URL
+    if (!apiUrl) throw new Error('COMFYUI_API_URL is not set')
+
+    const res = await fetch(new URL(`/history/${encodeURIComponent(promptId)}`, apiUrl))
+    if (!res.ok) {
+      throw new Error(`ComfyUI returned HTTP ${res.status}: ${await res.text()}`)
+    }
+
+    const history = (await res.json()) as Record<
+      string,
+      {
+        status?: { status_str?: string }
+        outputs?: Record<string, { images?: ComfyImage[] }>
+      }
+    >
+    const entry = history[promptId]
+    if (!entry) return { state: 'pending' as const, images: [] as ComfyImage[] }
+
+    const images = Object.values(entry.outputs ?? {}).flatMap((out) => out.images ?? [])
+    const state = entry.status?.status_str === 'error' ? ('error' as const) : ('done' as const)
+    return { state, images }
+  })
 
 export const Route = createFileRoute('/build-prompt')({
   loader: () => getWorkflowOptionsFn(),
   component: RouteComponent,
 })
 
-
 function RouteComponent() {
   const [form, setForm] = useState<AnimaFormValues>(defaults)
   const [status, setStatus] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [promptId, setPromptId] = useState<string | null>(null)
   const { models, samplers, schedulers } = Route.useLoaderData()
-  console.log('Workflow options:', { models, samplers, schedulers })
+  const [images, setImages] = useState<ComfyImage[]>([])
 
   function update<K extends keyof AnimaFormValues>(key: K, value: AnimaFormValues[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -128,13 +158,49 @@ function RouteComponent() {
       .map((k) => [k, form[k]]),
   )
 
+  useEffect(() => {
+    if (!promptId) return
+    let cancelled = false
+
+    const interval = setInterval(async () => {
+      try {
+        const result = await checkPromptStatusFn({ data: promptId })
+        if (cancelled) return
+        if (result.state === 'done') {
+          setImages(result.images)
+          setStatus(`Done (${result.images.length} image${result.images.length === 1 ? '' : 's'})`)
+          clearInterval(interval)
+        } else if (result.state === 'error') {
+          setStatus('ComfyUI reported an execution error')
+          clearInterval(interval)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setStatus(`Poll error: ${err instanceof Error ? err.message : String(err)}`)
+          clearInterval(interval)
+        }
+      }
+    }, 1500)
+
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+    }
+  }, [promptId])
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    setImages([])
+    setPromptId(null)
     setSubmitting(true)
     setStatus(null)
     try {
       const { prompt_id } = await submitPromptFn({ data: overrides })
+      setPromptId(prompt_id)
       setStatus(`Queued: ${prompt_id}`)
+
+      const statusCheck = await checkPromptStatusFn({ data: prompt_id })
+      console.log('Status check:', statusCheck)
     } catch (err) {
       setStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -143,108 +209,144 @@ function RouteComponent() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl p-6">
-      <label className="block">
-        <span>Positive Prompt</span>
-        <textarea
-          rows={5}
-          value={form.positive}
-          onChange={(e) => update('positive', e.target.value)}
-          className="w-full border rounded p-2"
-        />
-      </label>
-
-      <div className="grid grid-cols-3 gap-4">
+    <>
+      <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl p-6">
         <label className="block">
-          <span>Model</span>
-          <select
-            value={form.model}
-            onChange={(e) => update('model', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {models.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span>Sampler</span>
-          <select
-            value={form.sampler}
-            onChange={(e) => update('sampler', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {samplers.map((sampler) => (
-              <option key={sampler} value={sampler}>
-                {sampler}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span>Scheduler</span>
-          <select
-            value={form.scheduler}
-            onChange={(e) => update('scheduler', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {schedulers.map((scheduler) => (
-              <option key={scheduler} value={scheduler}>
-                {scheduler}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block">
-          <span>Seed</span>
-          <input
-            type="number"
-            value={form.seed}
-            onChange={(e) => update('seed', Number(e.target.value))}
+          <span>Positive Prompt</span>
+          <textarea
+            rows={5}
+            value={form.positive}
+            onChange={(e) => update('positive', e.target.value)}
             className="w-full border rounded p-2"
           />
         </label>
 
         <label className="block">
-          <span>Steps</span>
-          <input
-            type="number"
-            value={form.steps}
-            onChange={(e) => update('steps', Number(e.target.value))}
+          <span>Negative Prompt</span>
+          <textarea
+            rows={5}
+            value={form.negative}
+            onChange={(e) => update('negative', e.target.value)}
             className="w-full border rounded p-2"
           />
         </label>
 
-        <label className="block">
-          <span>CFG</span>
-          <input
-            type="number"
-            step="0.5"
-            value={form.cfg}
-            onChange={(e) => update('cfg', Number(e.target.value))}
-            className="w-full border rounded p-2"
-          />
-        </label>
+        <div className="grid grid-cols-3 gap-4">
+          <label className="block">
+            <span>Model</span>
+            <select
+              value={form.model}
+              onChange={(e) => update('model', e.target.value)}
+              className="w-full border rounded p-2"
+            >
+              {models.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span>Sampler</span>
+            <select
+              value={form.sampler}
+              onChange={(e) => update('sampler', e.target.value)}
+              className="w-full border rounded p-2"
+            >
+              {samplers.map((sampler) => (
+                <option key={sampler} value={sampler}>
+                  {sampler}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span>Scheduler</span>
+            <select
+              value={form.scheduler}
+              onChange={(e) => update('scheduler', e.target.value)}
+              className="w-full border rounded p-2"
+            >
+              {schedulers.map((scheduler) => (
+                <option key={scheduler} value={scheduler}>
+                  {scheduler}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span>Seed</span>
+            <input
+              type="number"
+              value={form.seed}
+              onChange={(e) => update('seed', Number(e.target.value))}
+              className="w-full border rounded p-2"
+            />
+          </label>
+
+          <label className="block">
+            <span>Steps</span>
+            <input
+              type="number"
+              value={form.steps}
+              onChange={(e) => update('steps', Number(e.target.value))}
+              className="w-full border rounded p-2"
+            />
+          </label>
+
+          <label className="block">
+            <span>CFG</span>
+            <input
+              type="number"
+              step="0.5"
+              value={form.cfg}
+              onChange={(e) => update('cfg', Number(e.target.value))}
+              className="w-full border rounded p-2"
+            />
+          </label>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
+            {submitting ? 'Queuing…' : 'Queue workflow'}
+          </button>
+          <button type="button" onClick={() => setForm(defaults)} className="rounded-lg border px-3 py-2">
+            Reset defaults
+          </button>
+        </div>
+
+        {status && <p className="text-sm">{status}</p>}
+
+        <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded overflow-auto">
+          {JSON.stringify(overrides, null, 2)}
+        </pre>
+      </form>
+
+      <div>
+        {images.length > 0 && (
+          <div className="grid grid-cols-2 gap-4 p-6">
+            {images.map((img) => {
+              const params = new URLSearchParams({
+                filename: img.filename,
+                subfolder: img.subfolder,
+                type: img.type,
+              })
+              return (
+                <img
+                  key={`${img.subfolder}/${img.filename}`}
+                  src={`https://aitopatom-49ac.tailc6a6f4.ts.net:8444/view?${params}`}
+                  alt={img.filename}
+                  className="rounded-lg border max-w-full"
+                />
+              )
+            })}
+          </div>
+        )}
+
+
       </div>
-
-      <div className="flex items-center gap-3">
-        <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
-          {submitting ? 'Queuing…' : 'Queue workflow'}
-        </button>
-        <button type="button" onClick={() => setForm(defaults)} className="rounded-lg border px-3 py-2">
-          Reset defaults
-        </button>
-      </div>
-
-      {status && <p className="text-sm">{status}</p>}
-
-      <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded overflow-auto">
-        {JSON.stringify(overrides, null, 2)}
-      </pre>
-    </form>
+    </>
   )
 }
 
