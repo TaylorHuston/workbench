@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as BuildPromptRouteImport } from './routes/build-prompt'
 import { Route as TestComfyRouteImport } from './routes/test-comfy'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const AboutRoute = AboutRouteImport.update({
   path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BuildPromptRoute = BuildPromptRouteImport.update({
+  id: '/build-prompt',
+  path: '/build-prompt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TestComfyRoute = TestComfyRouteImport.update({
   id: '/test-comfy',
   path: '/test-comfy',
@@ -32,30 +38,34 @@ const TestComfyRoute = TestComfyRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/build-prompt': typeof BuildPromptRoute
   '/test-comfy': typeof TestComfyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/build-prompt': typeof BuildPromptRoute
   '/test-comfy': typeof TestComfyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/build-prompt': typeof BuildPromptRoute
   '/test-comfy': typeof TestComfyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about' | '/test-comfy'
+  fullPaths: '/' | '/about' | '/build-prompt' | '/test-comfy'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about' | '/test-comfy'
-  id: '__root__' | '/' | '/about' | '/test-comfy'
+  to: '/' | '/about' | '/build-prompt' | '/test-comfy'
+  id: '__root__' | '/' | '/about' | '/build-prompt' | '/test-comfy'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
+  BuildPromptRoute: typeof BuildPromptRoute
   TestComfyRoute: typeof TestComfyRoute
 }
 
@@ -75,6 +85,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/build-prompt': {
+      id: '/build-prompt'
+      path: '/build-prompt'
+      fullPath: '/build-prompt'
+      preLoaderRoute: typeof BuildPromptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/test-comfy': {
       id: '/test-comfy'
       path: '/test-comfy'
@@ -88,6 +105,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
+  BuildPromptRoute: BuildPromptRoute,
   TestComfyRoute: TestComfyRoute,
 }
 export const routeTree = rootRouteImport
