@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
-import workflow from '../workflows/00-anima-basic-template.json'
+import workflow from '../workflows/anima-base-template.json'
 
 const fetchSystemStatsFn = createServerFn().handler(async () => {
   const apiUrl = process.env.COMFYUI_API_URL
