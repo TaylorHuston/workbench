@@ -16,18 +16,44 @@ const fetchSystemStatsFn = createServerFn().handler(async () => {
   return response.json()
 })
 
-const fetchModelFoldersFn = createServerFn().handler(async () => {
+const fetchModelFoldersFn = createServerFn({ method: 'GET' }).handler(async () => {
   const apiUrl = process.env.COMFYUI_API_URL
   if (!apiUrl) {
     throw new Error('COMFYUI_API_URL is not set')
   }
 
-  const response = await fetch(new URL('/models/diffusion_models', apiUrl))
+  const response = await fetch(new URL('/object_info/UNETLoader', apiUrl))
   if (!response.ok) {
     throw new Error(`ComfyUI returned HTTP ${response.status}`)
   }
+  const data = await response.json()
+  const models = data?.UNETLoader?.input?.required?.unet_name[0]
 
-  return response.json()
+  models.forEach((model: string) => {
+    console.log('Model:', model)
+  })
+
+  return { ...data, models }
+})
+
+const getWorkflowOptionsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const apiUrl = process.env.COMFYUI_API_URL
+  if (!apiUrl) throw new Error('COMFYUI_API_URL is not set')
+
+  const [unetRes, ksamplerRes] = await Promise.all([
+    fetch(new URL('/object_info/UNETLoader', apiUrl)),
+    fetch(new URL('/object_info/KSampler', apiUrl)),
+  ])
+  if (!unetRes.ok) throw new Error(`UNETLoader returned HTTP ${unetRes.status}`)
+  if (!ksamplerRes.ok) throw new Error(`KSampler returned HTTP ${ksamplerRes.status}`)
+
+  const [unetData, ksamplerData] = await Promise.all([unetRes.json(), ksamplerRes.json()])
+
+  return {
+    models: (unetData?.UNETLoader?.input?.required?.unet_name?.[0] ?? []) as string[],
+    samplers: (ksamplerData?.KSampler?.input?.required?.sampler_name?.[0] ?? []) as string[],
+    schedulers: (ksamplerData?.KSampler?.input?.required?.scheduler?.[0] ?? []) as string[],
+  }
 })
 
 const submitPromptFn = createServerFn({ method: 'POST' })
@@ -60,22 +86,37 @@ const submitPromptFn = createServerFn({ method: 'POST' })
 export const Route = createFileRoute('/test-comfy')({
   component: RouteComponent,
   loader: async () => {
-    const [systemStats, modelFolders] = await Promise.all([
+    const [systemStats, modelFolders, workflowOptions] = await Promise.all([
       fetchSystemStatsFn(),
       fetchModelFoldersFn(),
+      getWorkflowOptionsFn(),
     ])
 
-    return { systemStats, modelFolders }
+    return { systemStats, modelFolders, workflowOptions }
   },
 })
 
 function RouteComponent() {
-  const { systemStats, modelFolders } = Route.useLoaderData()
+  const { systemStats, modelFolders, workflowOptions } = Route.useLoaderData()
 
   return (
     <>
       <div>System Stats: {JSON.stringify(systemStats)}</div>
-      <div>Model Folders: {JSON.stringify(modelFolders)}</div>
+      {/* <div>Model Folders: {JSON.stringify(modelFolders)}</div> */}
+      <div>Workflow Options:
+        <div>Models:</div>
+        {workflowOptions.models.map((model) => (
+          <div key={model}>{model}</div>
+        ))}
+        <div>Samplers:</div>
+        {workflowOptions.samplers.map((sampler) => (
+          <div key={sampler}>{sampler}</div>
+        ))}
+        <div>Schedulers:</div>
+        {workflowOptions.schedulers.map((scheduler) => (
+          <div key={scheduler}>{scheduler}</div>
+        ))}
+      </div>
       <br />
       <button
         type="button"

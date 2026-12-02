@@ -58,6 +58,26 @@ export function applyOverrides<B extends Record<string, FieldBinding>>(
   return next
 }
 
+const getWorkflowOptionsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const apiUrl = process.env.COMFYUI_API_URL
+  if (!apiUrl) throw new Error('COMFYUI_API_URL is not set')
+
+  const [unetRes, ksamplerRes] = await Promise.all([
+    fetch(new URL('/object_info/UNETLoader', apiUrl)),
+    fetch(new URL('/object_info/KSampler', apiUrl)),
+  ])
+  if (!unetRes.ok) throw new Error(`UNETLoader returned HTTP ${unetRes.status}`)
+  if (!ksamplerRes.ok) throw new Error(`KSampler returned HTTP ${ksamplerRes.status}`)
+
+  const [unetData, ksamplerData] = await Promise.all([unetRes.json(), ksamplerRes.json()])
+
+  return {
+    models: (unetData?.UNETLoader?.input?.required?.unet_name?.[0] ?? []) as string[],
+    samplers: (ksamplerData?.KSampler?.input?.required?.sampler_name?.[0] ?? []) as string[],
+    schedulers: (ksamplerData?.KSampler?.input?.required?.scheduler?.[0] ?? []) as string[],
+  }
+})
+
 const submitPromptFn = createServerFn({ method: 'POST' })
   .validator((overrides: AnimaOverrides) => {
     if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
@@ -85,6 +105,7 @@ const submitPromptFn = createServerFn({ method: 'POST' })
 
 
 export const Route = createFileRoute('/build-prompt')({
+  loader: () => getWorkflowOptionsFn(),
   component: RouteComponent,
 })
 
@@ -93,6 +114,8 @@ function RouteComponent() {
   const [form, setForm] = useState<AnimaFormValues>(defaults)
   const [status, setStatus] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const { models, samplers, schedulers } = Route.useLoaderData()
+  console.log('Workflow options:', { models, samplers, schedulers })
 
   function update<K extends keyof AnimaFormValues>(key: K, value: AnimaFormValues[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -132,6 +155,49 @@ function RouteComponent() {
       </label>
 
       <div className="grid grid-cols-3 gap-4">
+        <label className="block">
+          <span>Model</span>
+          <select
+            value={form.model}
+            onChange={(e) => update('model', e.target.value)}
+            className="w-full border rounded p-2"
+          >
+            {models.map((model) => (
+              <option key={model} value={model}>
+                {model}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span>Sampler</span>
+          <select
+            value={form.sampler}
+            onChange={(e) => update('sampler', e.target.value)}
+            className="w-full border rounded p-2"
+          >
+            {samplers.map((sampler) => (
+              <option key={sampler} value={sampler}>
+                {sampler}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span>Scheduler</span>
+          <select
+            value={form.scheduler}
+            onChange={(e) => update('scheduler', e.target.value)}
+            className="w-full border rounded p-2"
+          >
+            {schedulers.map((scheduler) => (
+              <option key={scheduler} value={scheduler}>
+                {scheduler}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className="block">
           <span>Seed</span>
           <input
