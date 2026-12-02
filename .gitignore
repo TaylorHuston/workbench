@@ -14,3 +14,4 @@ scratch/ollama-chat/test-results/
 .env.*
 !.env.example
 
+.DS_Store

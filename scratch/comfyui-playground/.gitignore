@@ -12,5 +12,9 @@ dist-ssr
 __unconfig*
 todos.json
 
+src/workflows/
+
 *storybook.log
 storybook-static
+
+.DS_Store
