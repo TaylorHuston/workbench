@@ -4,7 +4,8 @@
   "description": "Practice building a basic PERN TODO app but using strict BDD.",
   "main": "index.js",
   "scripts": {
-    "test": "cucumber-js --import tsx/esm --import 'features/step-definitions/**/*.ts' --import 'features/support/**/*.ts' --format summary"
+    "test": "env -u DATABASE_URL node --env-file=backend/.env.test node_modules/@cucumber/cucumber/bin/cucumber.js --import tsx/esm --import 'features/step-definitions/**/*.ts' --import 'features/support/**/*.ts' --format summary",
+    "test:add": "npm test -- features/todo.feature:3"
   },
   "keywords": [],
   "author": "",
