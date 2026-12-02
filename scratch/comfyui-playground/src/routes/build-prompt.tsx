@@ -1,7 +1,14 @@
+import { useState, type FormEvent } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import template from '../workflows/00-anima-basic-template-test.json'
-import type { ComfyPrompt, ComfyNode, FieldBinding } from '../types'
+import type {
+  AnimaFormValues,
+  AnimaOverrides,
+  ComfyNode,
+  ComfyPrompt,
+  FieldBinding,
+} from '../types'
 import { ANIMA_BASIC_BINDINGS } from '../types'
 
 function findNodeByTitle(prompt: ComfyPrompt, title: string): [string, ComfyNode] {
@@ -28,6 +35,8 @@ export function extractDefaults<B extends Record<string, FieldBinding>>(
   return defaults
 }
 
+const defaults = extractDefaults(template, ANIMA_BASIC_BINDINGS) as AnimaFormValues
+
 // 2) Produce a new runnable prompt without mutating the base template
 export function applyOverrides<B extends Record<string, FieldBinding>>(
   template: ComfyPrompt,
@@ -50,33 +59,28 @@ export function applyOverrides<B extends Record<string, FieldBinding>>(
 }
 
 const submitPromptFn = createServerFn({ method: 'POST' })
-  .validator((prompt: Record<string, unknown>) => {
-    if (typeof prompt !== 'object' || Array.isArray(prompt)) {
-      throw new Error('Expected a ComfyUI workflow in API format')
+  .validator((overrides: AnimaOverrides) => {
+    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+      throw new Error('Expected an overrides object')
     }
-    return prompt
+    return overrides
   })
-  .handler(async ({ data: prompt }) => {
+  .handler(async ({ data: overrides }) => {
     const apiUrl = process.env.COMFYUI_API_URL
-    if (!apiUrl) {
-      throw new Error('COMFYUI_API_URL is not set')
-    }
+    if (!apiUrl) throw new Error('COMFYUI_API_URL is not set')
 
-    const overriddenPrompt = applyOverrides(template, ANIMA_BASIC_BINDINGS, {
-      seed: 998,
-    })
+    const prompt = applyOverrides(template, ANIMA_BASIC_BINDINGS, overrides)
 
     const response = await fetch(new URL('/prompt', apiUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: overriddenPrompt }),
+      body: JSON.stringify({ prompt }),
     })
 
     if (!response.ok) {
       throw new Error(`ComfyUI returned HTTP ${response.status}: ${await response.text()}`)
     }
-
-    return response.json()
+    return response.json() as Promise<{ prompt_id: string }>
   })
 
 
@@ -86,26 +90,95 @@ export const Route = createFileRoute('/build-prompt')({
 
 
 function RouteComponent() {
+  const [form, setForm] = useState<AnimaFormValues>(defaults)
+  const [status, setStatus] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  function update<K extends keyof AnimaFormValues>(key: K, value: AnimaFormValues[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  // Compute only what changed from the template
+  const overrides: AnimaOverrides = Object.fromEntries(
+    (Object.keys(form) as (keyof AnimaFormValues)[])
+      .filter((k) => form[k] !== defaults[k])
+      .map((k) => [k, form[k]]),
+  )
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setSubmitting(true)
+    setStatus(null)
+    try {
+      const { prompt_id } = await submitPromptFn({ data: overrides })
+      setStatus(`Queued: ${prompt_id}`)
+    } catch (err) {
+      setStatus(`Error: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
-    <>
-      <button
-        type="button"
-        className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-        onClick={async () => {
-          try {
-            const { prompt_id } = await submitPromptFn({ data: template, })
-            alert(`Queued prompt: ${prompt_id}`)
-          } catch (error) {
-            alert(`Could not queue workflow: ${error}`)
-          }
-        }}
-      >
-        Queue workflow
-      </button>
+    <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl p-6">
+      <label className="block">
+        <span>Positive Prompt</span>
+        <textarea
+          rows={5}
+          value={form.positive}
+          onChange={(e) => update('positive', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
 
+      <div className="grid grid-cols-3 gap-4">
+        <label className="block">
+          <span>Seed</span>
+          <input
+            type="number"
+            value={form.seed}
+            onChange={(e) => update('seed', Number(e.target.value))}
+            className="w-full border rounded p-2"
+          />
+        </label>
 
-    </>
+        <label className="block">
+          <span>Steps</span>
+          <input
+            type="number"
+            value={form.steps}
+            onChange={(e) => update('steps', Number(e.target.value))}
+            className="w-full border rounded p-2"
+          />
+        </label>
+
+        <label className="block">
+          <span>CFG</span>
+          <input
+            type="number"
+            step="0.5"
+            value={form.cfg}
+            onChange={(e) => update('cfg', Number(e.target.value))}
+            className="w-full border rounded p-2"
+          />
+        </label>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
+          {submitting ? 'Queuing…' : 'Queue workflow'}
+        </button>
+        <button type="button" onClick={() => setForm(defaults)} className="rounded-lg border px-3 py-2">
+          Reset defaults
+        </button>
+      </div>
+
+      {status && <p className="text-sm">{status}</p>}
+
+      <pre className="text-xs bg-slate-900 text-slate-100 p-3 rounded overflow-auto">
+        {JSON.stringify(overrides, null, 2)}
+      </pre>
+    </form>
   )
 }
 

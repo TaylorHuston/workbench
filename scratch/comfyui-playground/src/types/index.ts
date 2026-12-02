@@ -42,6 +42,20 @@ export const ANIMA_BASIC_BINDINGS = {
   outputDir: { title: 'OUTPUT FOLDER PATTERN — EDIT ONCE', inputKey: 'string' },
 } as const satisfies Record<string, FieldBinding>
 
-export type AnimaOverrides = Partial<
-  Record<keyof typeof ANIMA_BASIC_BINDINGS, string | number>
->
+export type AnimaFormValues = {
+  model: string
+  sampler: string
+  scheduler: string
+  steps: number
+  cfg: number
+  seed: number
+  batch: number
+  width: number
+  height: number
+  positive: string
+  negative: string
+  immichTags: string
+  outputDir: string
+}
+
+export type AnimaOverrides = Partial<AnimaFormValues>
