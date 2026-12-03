@@ -48,3 +48,10 @@ export type AnimaFormValues = {
 }
 
 export type AnimaOverrides = Partial<AnimaFormValues>
+
+export type BatchJob = {
+  promptId: string
+  overrides: AnimaOverrides
+  state: 'pending' | 'done' | 'error'
+  images: ComfyImage[]
+}

@@ -14,6 +14,18 @@ function findNodeByTitle(
   return matches[0]
 }
 
+export function expandBatch<T extends Record<string, unknown>>(
+  base: T,
+  vary: { [K in keyof T]?: readonly T[K][] },
+): T[] {
+  let runs: T[] = [{ ...base }]
+  for (const [key, values] of Object.entries(vary)) {
+    if (!values || values.length === 0) continue
+    runs = runs.flatMap((run) => values.map((v) => ({ ...run, [key]: v })))
+  }
+  return runs
+}
+
 // 1) Read the template's built-in values to pre-fill your form
 export function extractDefaults<B extends Record<string, FieldBinding>>(
   template: ComfyPrompt,

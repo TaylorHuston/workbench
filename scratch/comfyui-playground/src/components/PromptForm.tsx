@@ -1,5 +1,6 @@
 import { useState, type SubmitEvent } from 'react'
 import type { AnimaFormValues, AnimaOverrides } from '../types'
+import { expandBatch } from '#/lib/prompt-utils'
 
 
 type PromptFormProps = {
@@ -7,7 +8,7 @@ type PromptFormProps = {
   options: { models: string[]; samplers: string[]; schedulers: string[] }
   submitting: boolean
   status: string | null
-  onSubmit: (overrides: AnimaOverrides) => void
+  onSubmit: (runs: AnimaOverrides[]) => void
 }
 
 export default function PromptForm({
@@ -18,9 +19,19 @@ export default function PromptForm({
   onSubmit,
 }: PromptFormProps) {
   const [form, setForm] = useState<AnimaFormValues>(defaults)
+  const [selectedModels, setSelectedModels] = useState<string[]>([defaults.model])
+  const [selectedSamplers, setSelectedSamplers] = useState<string[]>([defaults.sampler])
+  const [selectedSchedulers, setSelectedSchedulers] = useState<string[]>([defaults.scheduler])
 
   function update<K extends keyof AnimaFormValues>(key: K, value: AnimaFormValues[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+
+  function toggleModel(model: string) {
+    setSelectedModels((prev) =>
+      prev.includes(model) ? prev.filter((m) => m !== model) : [...prev, model],
+    )
   }
 
   const overrides: AnimaOverrides = Object.fromEntries(
@@ -29,12 +40,46 @@ export default function PromptForm({
       .map((k) => [k, form[k]]),
   )
 
-  function handleSubmit(e: SubmitEvent) {
+
+
+  const hasAllAxes =
+    selectedModels.length > 0 &&
+    selectedSamplers.length > 0 &&
+    selectedSchedulers.length > 0
+
+  const runs = hasAllAxes
+    ? expandBatch(overrides, {
+      model: selectedModels,       // outer loop -> loads each UNet once
+      sampler: selectedSamplers,
+      scheduler: selectedSchedulers,
+    })
+    : []
+  function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
-    onSubmit(overrides)
+    if (runs.length === 0) return
+    onSubmit(runs)
   }
   return (
     <form onSubmit={handleSubmit} className="w-full">
+      <label className="block">
+        <span>File Name</span>
+        <textarea
+          rows={1}
+          value={form.fileName}
+          onChange={(e) => update('fileName', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
+
+      <label className="block">
+        <span>Output Directory</span>
+        <textarea
+          rows={1}
+          value={form.outputDir}
+          onChange={(e) => update('outputDir', e.target.value)}
+          className="w-full border rounded p-2"
+        />
+      </label>
       <label className="block">
         <span>Positive Prompt</span>
         <textarea
@@ -56,26 +101,6 @@ export default function PromptForm({
       </label>
 
       <label className="block">
-        <span>File Name</span>
-        <textarea
-          rows={1}
-          value={form.fileName}
-          onChange={(e) => update('fileName', e.target.value)}
-          className="w-full border rounded p-2"
-        />
-      </label>
-
-      <label className="block">
-        <span>Output Directory</span>
-        <textarea
-          rows={1}
-          value={form.outputDir}
-          onChange={(e) => update('outputDir', e.target.value)}
-          className="w-full border rounded p-2"
-        />
-      </label>
-
-      <label className="block">
         <span>Immich Tags</span>
         <textarea
           rows={5}
@@ -86,48 +111,24 @@ export default function PromptForm({
       </label>
 
       <div className="grid grid-cols-3 gap-4">
-        <label className="block">
-          <span>Model</span>
-          <select
-            value={form.model}
-            onChange={(e) => update('model', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {models.map((model) => (
-              <option key={model} value={model}>
-                {model}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span>Sampler</span>
-          <select
-            value={form.sampler}
-            onChange={(e) => update('sampler', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {samplers.map((sampler) => (
-              <option key={sampler} value={sampler}>
-                {sampler}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span>Scheduler</span>
-          <select
-            value={form.scheduler}
-            onChange={(e) => update('scheduler', e.target.value)}
-            className="w-full border rounded p-2"
-          >
-            {schedulers.map((scheduler) => (
-              <option key={scheduler} value={scheduler}>
-                {scheduler}
-              </option>
-            ))}
-          </select>
-        </label>
+        <MultiSelectList
+          label="Models"
+          options={models}
+          selected={selectedModels}
+          onChange={setSelectedModels}
+        />
+        <MultiSelectList
+          label="Samplers"
+          options={samplers}
+          selected={selectedSamplers}
+          onChange={setSelectedSamplers}
+        />
+        <MultiSelectList
+          label="Schedulers"
+          options={schedulers}
+          selected={selectedSchedulers}
+          onChange={setSelectedSchedulers}
+        />
 
         <label className="block">
           <span>Seed</span>
@@ -184,10 +185,20 @@ export default function PromptForm({
       </div>
 
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
-          {submitting ? 'Queuing…' : 'Queue workflow'}
+        <button
+          type="submit"
+          disabled={submitting || runs.length === 0}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-50"
+        >
+          {submitting ? 'Queuing…' : `Queue ${runs.length} job${runs.length === 1 ? '' : 's'}`}
         </button>
-        <button type="button" onClick={() => setForm(defaults)} className="rounded-lg border px-3 py-2">
+
+        <button type="button" onClick={() => {
+          setForm(defaults)
+          setSelectedModels([defaults.model])
+          setSelectedSamplers([defaults.sampler])
+          setSelectedSchedulers([defaults.scheduler])
+        }} className="rounded-lg border px-3 py-2">
           Reset defaults
         </button>
       </div>
@@ -198,5 +209,55 @@ export default function PromptForm({
         {JSON.stringify(overrides, null, 2)}
       </pre>
     </form>
+  )
+}
+
+function MultiSelectList({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string
+  options: string[]
+  selected: string[]
+  onChange: (next: string[]) => void
+}) {
+  function toggle(item: string) {
+    onChange(
+      selected.includes(item)
+        ? selected.filter((v) => v !== item)
+        : [...selected, item],
+    )
+  }
+
+  return (
+    <fieldset className="block">
+      <div className="flex items-center justify-between mb-1">
+        <legend>
+          {label} ({selected.length} selected)
+        </legend>
+        <button
+          type="button"
+          onClick={() => onChange([])}
+          className="text-xs underline"
+        >
+          Clear
+        </button>
+      </div>
+
+      <div className="max-h-60 overflow-y-auto border rounded p-2 space-y-1">
+        {options.map((opt) => (
+          <label key={opt} className="flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={selected.includes(opt)}
+              onChange={() => toggle(opt)}
+            />
+            <span className="truncate">{opt}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
